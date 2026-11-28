@@ -1,0 +1,17 @@
+{
+  "manifest_version": 1,
+  "type": "payment-gateway",
+  "id": "caravelpay",
+  "name": "Caravel Pay",
+  "version": "1.2.3",
+  "description": "Card, Apple Pay and Google Pay on FOSSBilling invoices, paid out as USDC on Polygon to your own wallet. 2% Caravel fee; card providers also take their own cut.",
+  "author": {
+    "name": "Caravel Pay",
+    "url": "https://caravelpay.app"
+  },
+  "license": "MIT",
+  "homepage_url": "https://caravelpay.app/docs/integrations#fossbilling",
+  "requires": {
+    "fossbilling": ">=0.7.2"
+  }
+}

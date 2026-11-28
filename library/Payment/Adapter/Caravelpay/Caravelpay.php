@@ -3,8 +3,14 @@
  * Caravel Pay for FOSSBilling: card, Apple Pay, Google Pay and USDC payments, paid out to your own
  * Polygon wallet, minus the 2% Caravel fee.
  *
- * Install: put this CaravelPay/ folder in library/Payment/Adapter/, then add the gateway under
- * System > Payment gateways and paste your payout wallet.
+ * Install: put this Caravelpay/ folder in library/Payment/Adapter/ (or install Caravel Pay from the
+ * FOSSBilling extension directory), then add the gateway under System > Payment gateways and paste
+ * your payout wallet.
+ *
+ * Naming: FOSSBilling loads gateway code X from library/Payment/Adapter/X/X.php as class
+ * Payment_Adapter_X, and its extension installer names the folder ucfirst(id), "Caravelpay" for the
+ * directory id "caravelpay". Folder, file and class therefore all spell it "Caravelpay" (case matters
+ * on Linux).
  *
  * Only this file may sit at the top of the folder: FOSSBilling lists every top-level .php file in an
  * adapter folder as a gateway, so the rest of the code lives in src/ and lib/.
@@ -25,9 +31,9 @@ use CaravelPay\Kit\PdoStorage;
 use CaravelPay\Webhook;
 use CaravelPay\FossBilling\FossLedger;
 
-class Payment_Adapter_CaravelPay implements \FOSSBilling\Core\Payment\JsonWebhookAuthenticatorInterface
+class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhookAuthenticatorInterface
 {
-    const VERSION = '1.2.2';
+    const VERSION = '1.2.3';
     const AUTH_CACHE_KEY = 'fb_webhook_auth';
     const AUTH_CACHE_TTL = 86400;
     const AUTH_CACHE_MAX = 100;
@@ -255,13 +261,19 @@ class Payment_Adapter_CaravelPay implements \FOSSBilling\Core\Payment\JsonWebhoo
         return $secrets;
     }
 
+    /**
+     * Fail the request with a non-2xx status, so Caravel Pay retries the delivery. FOSSBilling 0.7 keeps the
+     * status set here; FOSSBilling 0.8+ builds the response itself and takes its status from the exception
+     * code (400-599), so the status goes both ways.
+     */
     private function rejectWebhook($status, $reason)
     {
+        $status = (int) $status;
         if (!headers_sent()) {
-            http_response_code((int) $status);
+            http_response_code($status);
         }
         $message = 'Caravel Pay webhook not processed: ' . $reason;
-        throw class_exists('Payment_Exception') ? new \Payment_Exception($message) : new \RuntimeException($message);
+        throw class_exists('Payment_Exception') ? new \Payment_Exception($message, null, $status) : new \RuntimeException($message, $status);
     }
 
     private static function webhookAuthKey($signature, $body)

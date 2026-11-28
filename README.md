@@ -9,11 +9,21 @@ A payment adapter for **FOSSBilling 0.7.2+** (it runs on the PHP version your FO
 
 ## Install
 
-1. Download `caravel-pay-fossbilling.zip` and unzip it in your FOSSBilling root. This adds the folder `library/Payment/Adapter/CaravelPay/`.
-2. In the admin area, open **Payment gateways** (System menu), choose the **New payment gateway** tab and install **CaravelPay**.
-3. Open it, paste your **Payout wallet (Polygon)** and an optional contact email, tick **Enabled** and save.
+1. Download `caravel-pay-fossbilling.zip` and unzip it in your FOSSBilling root. This adds the folder `library/Payment/Adapter/Caravelpay/`.
+2. In the admin area, open **Payment gateways** (System menu), choose the **New payment gateway** tab and install **Caravelpay**.
+3. Open it, paste your **Payout wallet (Polygon)** and an optional contact email, tick **Enabled** and save. Change its **Payment Gateway Title** to what your clients should see, for example *Card, Apple Pay or Google Pay*.
 
 The adapter connects to Caravel Pay (`POST /v1/connect`) the first time a client pays, using your FOSSBilling URL and wallet. The merchant id and secret are stored encrypted (with FOSSBilling's own encryption) in `caravelpay_*` tables.
+
+### Upgrading from 1.2.2 or earlier
+
+Version 1.2.3 renames the folder `CaravelPay` to `Caravelpay`, the name FOSSBilling's extension directory uses (folder names are case-sensitive on Linux). To upgrade without losing the gateway or its open checkouts:
+
+1. Unzip the new `caravel-pay-fossbilling.zip` in your FOSSBilling root. It adds `library/Payment/Adapter/Caravelpay/` next to the old folder.
+2. Point the existing gateway at the new folder, in your FOSSBilling database: `UPDATE pay_gateway SET gateway = 'Caravelpay' WHERE gateway = 'CaravelPay';`
+3. Delete the old `library/Payment/Adapter/CaravelPay/` folder.
+
+The gateway keeps its id, settings and callback URL, and the adapter keeps its keys.
 
 ### Requirements
 
@@ -30,7 +40,7 @@ When the client chooses Caravel Pay on an invoice, the adapter creates the check
 | `underpaid` / `review` | Not paid. A note is added to the invoice and the event is logged |
 | `expired` | Logged. The client can pay again for a new checkout |
 
-FOSSBilling's `ipn.php` normally answers `200` even when an adapter fails. This adapter sets the HTTP status itself (401 for a bad signature, 503 for a temporary problem) so Caravel Pay retries failed deliveries for up to 24 hours. Every webhook is visible as a transaction under **Invoices › Transactions**.
+FOSSBilling's `ipn.php` would answer `200` even when an adapter fails. This adapter makes it answer a failed delivery with an error status instead (401 for a bad signature, 503 for a temporary problem), so Caravel Pay retries it for up to 24 hours. Every webhook is visible as a transaction under **Invoices › Transactions**. Under PHP-FPM, FOSSBilling 0.8 confirms JSON webhooks before it processes them, so a delivery that fails there is not retried: it stays as an error transaction, and **Process Again** on that page applies it.
 
 There is no test mode: test with a small real invoice. Recurring invoices are paid one by one; there are no automatic charges.
 
@@ -48,6 +58,7 @@ PayGate's FOSSBilling adapter can stay installed while you switch. Install Carav
 
 - [Latest release](https://github.com/caravelpay/caravel-pay-fossbilling/releases/latest): `caravel-pay-fossbilling.zip`, with `SHA256SUMS`.
 - The same file is at <https://caravelpay.app/plugins/#fossbilling>, and its checksum is in <https://caravelpay.app/download/SHA256SUMS>.
+- The release also has `caravel-pay-fossbilling-1.2.3-directory.zip`: the package for the FOSSBilling extension directory (adapter contents at the zip root, with `manifest.json`).
 
 ## Docs and support
 
