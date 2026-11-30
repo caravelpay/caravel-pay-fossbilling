@@ -33,7 +33,7 @@ use CaravelPay\FossBilling\FossLedger;
 
 class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhookAuthenticatorInterface
 {
-    const VERSION = '1.2.3';
+    const VERSION = '1.2.4';
     const AUTH_CACHE_KEY = 'fb_webhook_auth';
     const AUTH_CACHE_TTL = 86400;
     const AUTH_CACHE_MAX = 100;
@@ -89,6 +89,12 @@ class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhoo
                     'label' => Currency::bufferLabel() . '. ' . Currency::bufferHelp(),
                     'required' => false,
                 )),
+                // 1.2.4: test checkouts in the sandbox (no real payment).
+                'test_mode' => array('select', array(
+                    'label' => 'Test mode: create test checkouts (no real payment). The payment page shows a test panel instead of payment options, and FOSSBilling gets the same signed webhooks, marked as test; a test checkout never marks an invoice paid. While it is on, only an administrator logged in to this FOSSBilling in the same browser can pay with Caravel Pay; clients see a note. Turn it off before taking real payments.',
+                    'multiOptions' => array('0' => 'Off', '1' => 'On (test checkouts, administrators only)'),
+                    'required' => false,
+                )),
             ),
         );
     }
@@ -110,6 +116,10 @@ class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhoo
         $return = $this->url('thankyou_url', 'return_url');
         $cancel = $this->url('invoice_url', 'cancel_url');
         $gateway = $this->gateway($ledger);
+        // Test mode (1.2.4): only an administrator gets a checkout, so a client never reaches a test checkout.
+        if ($gateway->testMode() && !$this->isAdmin()) {
+            return '<p>' . self::e('This payment method is not available yet.') . '</p>';
+        }
         // US dollars are charged as they are; another supported currency is converted by Caravel Pay at checkout.
         if (null === $gateway->chargeCurrency($invoice)) {
             return '<p>' . self::e('This invoice\'s currency can\'t be paid with Caravel Pay.') . '</p>';
@@ -123,6 +133,9 @@ class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhoo
         // When fees are passed to the buyer, say so next to the button (the hosted page repeats it).
         $notice = ('' !== $currencyNotice ? '<p class="caravelpay-currency">' . self::e($currencyNotice) . '</p>' : '')
             . ('' !== $gateway->feeNotice() ? '<p class="caravelpay-fees">' . self::e($gateway->feeNotice()) . '</p>' : '');
+        if ($gateway->testMode()) {
+            $notice = '<p class="caravelpay-test"><strong>' . self::e('TEST MODE: no real payment.') . '</strong> ' . self::e('Shown to administrators only.') . '</p>' . $notice;
+        }
         return $notice . '<p><a class="btn btn-primary" href="' . self::e($url) . '">' . self::e('Continue to the secure checkout') . '</a></p>'
             . '<script>window.location.href = ' . json_encode($url, JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>';
     }
@@ -204,6 +217,7 @@ class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhoo
             // Who pays the fees: the saved select value; anything else (or nothing saved yet) is the default.
             'fee_mode' => isset($this->config['fee_mode']) ? (string) $this->config['fee_mode'] : FeeMode::SELLER,
             'fx_buffer' => isset($this->config['fx_buffer']) ? (string) $this->config['fx_buffer'] : '0',
+            'test_mode' => isset($this->config['test_mode']) && '1' === (string) $this->config['test_mode'],
             'site_url' => rtrim($system, '/') . '/',
             'callback_url' => isset($this->config['notify_url']) && '' !== (string) $this->config['notify_url'] ? (string) $this->config['notify_url'] : rtrim($system, '/') . '/ipn.php',
         );
@@ -382,6 +396,23 @@ class Payment_Adapter_Caravelpay implements \FOSSBilling\Core\Payment\JsonWebhoo
             }
         }
         return '';
+    }
+
+    /** Test mode: an administrator is logged in in this browser (FOSSBilling keeps the admin in the shared session). */
+    private function isAdmin()
+    {
+        if (defined('CARAVEL_PAY_TESTING') && isset($GLOBALS['caravel_staff'])) {
+            return (bool) $GLOBALS['caravel_staff'];
+        }
+        $session = $this->service('session');
+        try {
+            if (is_object($session) && method_exists($session, 'get') && $session->get('admin')) {
+                return true;
+            }
+        } catch (\Throwable $e) {
+            // fall through to the PHP session
+        }
+        return isset($_SESSION['admin']) && !empty($_SESSION['admin']);
     }
 
     private function service($name)

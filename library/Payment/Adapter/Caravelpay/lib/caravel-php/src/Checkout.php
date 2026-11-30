@@ -99,6 +99,10 @@ final class Checkout
         if (isset($value['buyer_total_estimate']) && (!is_string($value['buyer_total_estimate']) || !preg_match(self::AMOUNT, $value['buyer_total_estimate']))) {
             throw new UnexpectedResponseException('Caravel Pay returned a checkout with a malformed buyer_total_estimate.');
         }
+        // Test mode: present (true) only on a test checkout.
+        if (isset($value['test']) && true !== $value['test']) {
+            throw new UnexpectedResponseException('Caravel Pay returned a checkout with a malformed test flag.');
+        }
         if (isset($value['payout'])) {
             self::payout($value['payout']);
         }
@@ -111,6 +115,15 @@ final class Checkout
             }
         }
         return $value;
+    }
+
+    /**
+     * True for a TEST checkout (created with "test": true): no real payment, no payout, nothing to fulfil. Its status
+     * changes come from the test panel of its payment page. Never fulfil an order from a test checkout.
+     */
+    public static function isTest(array $checkout): bool
+    {
+        return isset($checkout['test']) && true === $checkout['test'];
     }
 
     /** True when the checkout is paid: the full amount arrived and both payout legs confirmed. */

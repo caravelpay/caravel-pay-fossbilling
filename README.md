@@ -44,6 +44,10 @@ FOSSBilling's `ipn.php` would answer `200` even when an adapter fails. This adap
 
 There is no test mode: test with a small real invoice. Recurring invoices are paid one by one; there are no automatic charges.
 
+## Test mode
+
+From version 1.2.4: turn on **Test mode** to create test checkouts with no real payment. The payment page shows a test panel instead of payment options (pay in full, pay part, pay after expiry, let it expire), and the same signed webhooks arrive, marked as test. A test checkout never marks an order or invoice paid: it is noted "TEST — not paid". While test mode is on, only an administrator logged in to this FOSSBilling in the same browser gets a checkout; clients see a note. Turn it off before taking real payments. See https://caravelpay.app/docs/test-mode
+
 ## Switching from PayGate
 
 PayGate's FOSSBilling adapter can stay installed while you switch. Install Caravel Pay, paste the same Polygon wallet you used with PayGate, and disable PayGate once its open invoices are settled. A short payment shows as `underpaid` and is never applied, so there is no tolerance setting to carry over.
@@ -58,7 +62,7 @@ PayGate's FOSSBilling adapter can stay installed while you switch. Install Carav
 
 - [Latest release](https://github.com/caravelpay/caravel-pay-fossbilling/releases/latest): `caravel-pay-fossbilling.zip`, with `SHA256SUMS`.
 - The same file is at <https://caravelpay.app/plugins/#fossbilling>, and its checksum is in <https://caravelpay.app/download/SHA256SUMS>.
-- The release also has `caravel-pay-fossbilling-1.2.3-directory.zip`: the package for the FOSSBilling extension directory (adapter contents at the zip root, with `manifest.json`).
+- The release also has `caravel-pay-fossbilling-1.2.4-directory.zip`: the package for the FOSSBilling extension directory (adapter contents at the zip root, with `manifest.json`).
 
 ## Docs and support
 

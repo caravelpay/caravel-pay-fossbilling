@@ -46,6 +46,8 @@ final class Gateway
      *        fee_mode (who pays the fees: "seller", the default, "split" or "buyer"; see CaravelPay\FeeMode),
      *        fx_buffer (a percentage, "0" to "5": the margin added to the converted amount of an invoice in another
      *        currency; default 0; see CaravelPay\Currency),
+     *        test_mode (true: new checkouts are test checkouts with no real payment, and only test webhooks are applied, never
+     *        as a payment; default false),
      *        and optionally api_base, transport, clock (callable returning unix seconds), timeout.
      */
     public function __construct(Storage $storage, Ledger $ledger, array $config)
@@ -66,7 +68,9 @@ final class Gateway
             'clock' => 'time',
             'fee_mode' => FeeMode::SELLER,
             'fx_buffer' => '0',
+            'test_mode' => false,
         ];
+        $config['test_mode'] = true === $config['test_mode'] || '1' === $config['test_mode'] || 'on' === $config['test_mode'] || 'yes' === $config['test_mode'];
         // A saved setting: anything that isn't split or buyer is the default.
         $config['fee_mode'] = FeeMode::normalize($config['fee_mode']);
         $this->storage = $storage;
@@ -320,6 +324,10 @@ final class Gateway
         }
         if ('' !== $state['current_checkout']) {
             $row = $this->storage->checkout($state['current_checkout']);
+            // Test mode: a checkout of the other mode (test or real) is never reused; the next attempt gets a new order_id.
+            if (null !== $row && self::isTestId((string) $row['checkout_id']) !== $this->testMode()) {
+                $row = null;
+            }
             if (null !== $row && $row['amount'] === $amount && $row['native_amount'] === $native && $row['merchant_id'] === $credentials['merchant_id']) {
                 if ($row['expires_at'] + self::EXPIRY_GRACE_SECONDS > $now && '' !== $row['checkout_url']) {
                     return ['redirect' => $row['checkout_url']];
@@ -349,7 +357,8 @@ final class Gateway
         $pending = $state['pending'];
         if (is_array($pending) && ($pending['amount'] !== $amount || (isset($pending['body']['currency']) ? $pending['body']['currency'] : Currency::USD) !== $currency
             || $pending['native_amount'] !== $native || $pending['merchant_id'] !== $credentials['merchant_id']
-            || $pending['body']['return_url'] !== $returnUrl || $pending['body']['cancel_url'] !== $cancelUrl || $pending['body']['callback_url'] !== $callback)) {
+            || $pending['body']['return_url'] !== $returnUrl || $pending['body']['cancel_url'] !== $cancelUrl || $pending['body']['callback_url'] !== $callback
+            || !empty($pending['body']['test']) !== $this->testMode())) {
             // An unanswered request for different details may still hold its order_id: use a new one.
             $state['attempt'] = (int) $state['attempt'] + 1;
             $pending = null;
@@ -367,6 +376,10 @@ final class Gateway
                 $buffer = Currency::USD === $currency ? 0 : Currency::bufferBps($this->config['fx_buffer']);
                 if ($buffer > 0) {
                     $body['fx_buffer_bps'] = $buffer;
+                }
+                // Test mode: a test checkout (no real payment). Off, nothing is added.
+                if ($this->testMode()) {
+                    $body['test'] = true;
                 }
                 $pending = ['body' => $body, 'merchant_id' => $credentials['merchant_id'], 'amount' => $amount, 'native_amount' => $native, 'native_currency' => $invoice->nativeCurrency];
             }
@@ -561,6 +574,9 @@ final class Gateway
             return ['status' => 200, 'result' => 'no_invoice'];
         }
         $id = (string) $checkout['id'];
+        if (Checkout::isTest($checkout)) {
+            return $this->applyTest($row, $checkout, $invoice, $status, $paid, $changed);
+        }
         switch ($status) {
             case Checkout::PAID:
                 if (1 === (int) $row['applied']) {
@@ -617,6 +633,54 @@ final class Gateway
         }
         $this->storage->saveCheckout($row);
         return ['status' => 200, 'result' => $status];
+    }
+
+    /**
+     * Test mode: a TEST checkout is never recorded as a payment. Outside test mode it is ignored (logged); inside, every
+     * status is flagged with a "TEST — not paid" note (paid as a review, so a platform that holds reviewed orders holds it).
+     *
+     * @return array{status: int, result: string}
+     */
+    private function applyTest(array $row, array $checkout, Invoice $invoice, string $status, string $paid, bool $changed): array
+    {
+        $id = (string) $checkout['id'];
+        $row['applied'] = 2;
+        $this->storage->saveCheckout($row);
+        if (!$this->testMode()) {
+            $this->ledger->log('warning', 'Invoice ' . $row['invoice_ref'] . ': an update for test checkout ' . $id . ' was ignored because test mode is off.');
+            return ['status' => 200, 'result' => 'test ignored'];
+        }
+        if (!$changed) {
+            return ['status' => 200, 'result' => 'test ' . $status];
+        }
+        $note = 'TEST — not paid. Caravel Pay test checkout ' . $id . ' is now "' . $status . '" (test mode, no real payment).';
+        switch ($status) {
+            case Checkout::PAID:
+                $this->ledger->flag($invoice, 'review', $note . ' No money moved: don\'t deliver.');
+                break;
+            case Checkout::UNDERPAID:
+                $this->ledger->flag($invoice, 'underpaid', $note . ' Test amount that arrived: $' . $paid . '.');
+                break;
+            case Checkout::REVIEW:
+            case Checkout::EXPIRED:
+                $this->ledger->flag($invoice, $status, $note);
+                break;
+            default:
+                $this->ledger->log('info', 'Invoice ' . $row['invoice_ref'] . ': ' . $note);
+        }
+        return ['status' => 200, 'result' => 'test ' . $status];
+    }
+
+    /** Whether new checkouts are test checkouts. */
+    public function testMode(): bool
+    {
+        return (bool) $this->config['test_mode'];
+    }
+
+    /** A test checkout's id (the API gives test checkouts their own ids). */
+    public static function isTestId(string $checkoutId): bool
+    {
+        return 0 === strpos($checkoutId, 'chk_test_');
     }
 
     // ------------------------------------------------------------------ helpers

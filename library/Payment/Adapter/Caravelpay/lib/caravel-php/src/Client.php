@@ -22,14 +22,14 @@ use CaravelPay\Http\TransportInterface;
  */
 final class Client
 {
-    public const VERSION = '1.2.2';
+    public const VERSION = '1.2.3';
     public const DEFAULT_API_BASE = 'https://api.caravelpay.app';
     public const MERCHANT_ID_PATTERN = '/^[A-Za-z0-9_-]{1,64}$/D';
 
     private const OPTIONS = ['api_base', 'timeout', 'connect_timeout', 'transport', 'user_agent', 'max_retries', 'clock', 'sleep', 'ca_bundle'];
     private const CONNECT_FIELDS = ['site_url', 'payout_address', 'email', 'platform', 'plugin_version', 'fee_mode'];
-    private const CHECKOUT_FIELDS = ['order_id', 'amount', 'currency', 'customer_email', 'return_url', 'cancel_url', 'callback_url', 'fee_mode', 'fx_buffer_bps'];
-    private const LINK_FIELDS = ['amount', 'min_amount', 'max_amount', 'currency', 'description', 'reusable', 'return_url', 'callback_url', 'fee_mode'];
+    private const CHECKOUT_FIELDS = ['order_id', 'amount', 'currency', 'customer_email', 'return_url', 'cancel_url', 'callback_url', 'fee_mode', 'fx_buffer_bps', 'test'];
+    private const LINK_FIELDS = ['amount', 'min_amount', 'max_amount', 'currency', 'description', 'reusable', 'return_url', 'callback_url', 'fee_mode', 'test'];
     private const LINK_ID = '/^lnk_[A-Za-z0-9]{8,64}$/D';
     private const RETRY_STATUSES = [429, 500, 502, 503, 504];
     private const MAX_RETRY_WAIT_MS = 10000;
@@ -179,6 +179,16 @@ final class Client
             if (!array_key_exists($field, $params) || null === $params[$field]) {
                 continue;
             }
+            if ('test' === $field) {
+                // Test mode (1.2.3): a test checkout, no real payment. false is the default and is not sent.
+                if (!is_bool($params[$field])) {
+                    throw new \InvalidArgumentException('test must be true or false.');
+                }
+                if ($params[$field]) {
+                    $body[$field] = true;
+                }
+                continue;
+            }
             if ('fx_buffer_bps' === $field) {
                 // Your margin on a converted amount. 0 is the default and is not sent, so a request without one is unchanged.
                 if (!is_int($params[$field]) || $params[$field] < 0 || $params[$field] > Currency::MAX_BUFFER_BPS) {
@@ -212,6 +222,10 @@ final class Client
         // that charges fees differently from what was asked.
         if (isset($body['fee_mode']) && FeeMode::of($checkout) !== $body['fee_mode']) {
             throw new UnexpectedResponseException('Caravel Pay returned a checkout with another fee_mode than requested.');
+        }
+        // Test mode: a test request gets a test checkout and a real request a real one, never the other way round.
+        if (!empty($body['test']) !== Checkout::isTest($checkout)) {
+            throw new UnexpectedResponseException('Caravel Pay returned a checkout in another mode (test or real) than requested.');
         }
         // The same goes for the price: the answer must be for the amount and currency that were sent.
         if (isset($body['amount'], $body['currency']) && ($checkout['amount'] !== $body['amount'] || $checkout['currency'] !== $body['currency'])) {
@@ -380,7 +394,7 @@ final class Client
      */
     public static function createPaymentLinkWithoutKeys(array $params, array $options = []): array
     {
-        $body = self::paymentLinkBody($params, array_merge(['payout_address'], array_diff(self::LINK_FIELDS, ['return_url', 'callback_url'])));
+        $body = self::paymentLinkBody($params, array_merge(['payout_address'], array_diff(self::LINK_FIELDS, ['return_url', 'callback_url', 'test'])));
         if (!isset($body['payout_address']) || !is_string($body['payout_address']) || '' === $body['payout_address']) {
             throw new \InvalidArgumentException('payout_address is required without API keys.');
         }
@@ -435,6 +449,14 @@ final class Client
             if ('reusable' === $field) {
                 if (!is_bool($value)) {
                     throw new \InvalidArgumentException('reusable must be true or false.');
+                }
+            } elseif ('test' === $field) {
+                // Test mode (1.2.3): a test link; false is the default and is not sent.
+                if (!is_bool($value)) {
+                    throw new \InvalidArgumentException('test must be true or false.');
+                }
+                if (!$value) {
+                    continue;
                 }
             } elseif ('amount' === $field) {
                 if (null !== $value && !is_string($value)) {
