@@ -42,7 +42,7 @@ When the client chooses Caravel Pay on an invoice, the adapter creates the check
 
 FOSSBilling's `ipn.php` would answer `200` even when an adapter fails. This adapter makes it answer a failed delivery with an error status instead (401 for a bad signature, 503 for a temporary problem), so Caravel Pay retries it for up to 24 hours. Every webhook is visible as a transaction under **Invoices › Transactions**. Under PHP-FPM, FOSSBilling 0.8 confirms JSON webhooks before it processes them, so a delivery that fails there is not retried: it stays as an error transaction, and **Process Again** on that page applies it.
 
-There is no test mode: test with a small real invoice. Recurring invoices are paid one by one; there are no automatic charges.
+Try it with Test mode on first (see Test mode below), then with a small real invoice (about $30 by card, since several card providers refuse smaller amounts, or $1 from a crypto wallet). Recurring invoices are paid one by one; there are no automatic charges.
 
 ## Test mode
 
